@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.2
+      - name: terraform fmt
+        run: terraform fmt -check -recursive infra
+      - name: terraform validate (bootstrap)
+        working-directory: infra/bootstrap
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  # Passwordless login: GitHub's OIDC token is exchanged for the id-aap-ci managed
+  # identity. Its federated credentials trust only main and same-repo PRs, so fork
+  # PRs skip this job instead of failing.
+  azure-login:
+    needs: validate
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Check each role the identity holds
+        run: |
+          az account show --query "{subscription:name, identity:user.name}" -o table   # Reader (subscription)
+          az group show -n rg-aap-student --query "{rg:name, location:location}" -o table  # Contributor (platform RG)
+          az storage blob list --auth-mode login \
+            --account-name "${{ vars.TFSTATE_STORAGE_ACCOUNT }}" -c tfstate -o table   # Blob Data Contributor (state)
