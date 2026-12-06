@@ -1,0 +1,17 @@
+# Local run (M1). Copy .env.example to .env and set LLM_API_KEY first.
+#   docker compose up --build                      # GitHub Models
+#   docker compose --profile ollama up --build     # plus a local Ollama container
+services:
+  agent:
+    build: services/agent
+    ports: ["8000:8000"]
+    env_file: .env
+
+  ollama:
+    image: ollama/ollama
+    profiles: [ollama]
+    ports: ["11434:11434"]
+    volumes: [ollama:/root/.ollama]
+
+volumes:
+  ollama: {}

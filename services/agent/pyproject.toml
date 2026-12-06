@@ -1,0 +1,25 @@
+[project]
+name = "ops-copilot-agent"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.165",
+    "uvicorn>=0.55",
+    "openai>=3.65",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+    "httpx>=0.29",
+    "ruff>=0.17",
+]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

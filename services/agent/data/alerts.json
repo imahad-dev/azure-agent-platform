@@ -1,0 +1,6 @@
+[
+  {"id": "a-101", "service": "checkout-api", "rule": "cpu_high", "value": "93% for 14m", "since": "2026-12-07T09:12:00Z"},
+  {"id": "a-102", "service": "checkout-api", "rule": "latency_p95_high", "value": "2.8s", "since": "2026-12-07T09:15:00Z"},
+  {"id": "a-103", "service": "reports-worker", "rule": "disk_usage_high", "value": "94% on /var", "since": "2026-12-07T07:40:00Z"},
+  {"id": "a-104", "service": "auth-gateway", "rule": "cert_expiry", "value": "expires in 9 days", "since": "2026-12-06T00:00:00Z"}
+]

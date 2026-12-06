@@ -25,6 +25,20 @@ jobs:
           terraform init -backend=false -input=false
           terraform validate
 
+  agent:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q # fake model: no token, no network, $0
+      - run: docker build -t ops-copilot-agent .
+
   # Passwordless login: GitHub's OIDC token is exchanged for the id-aap-ci managed
   # identity. Its federated credentials trust only main and same-repo PRs, so fork
   # PRs skip this job instead of failing.
