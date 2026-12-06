@@ -22,8 +22,8 @@ variable "budget_amount" {
 
 variable "github_repo" {
   type        = string
-  default     = "imahad-dev/azure-agent-platform"
-  description = "owner/name of the repo whose pipeline deploys."
+  default     = "imahad-dev@234563281/azure-agent-platform@1486243609"
+  description = "Repo as it appears in GitHub's OIDC subject claim: owner@ownerId/name@repoId (new repos use immutable IDs, so a recreated repo with the same name can't log in). IDs: gh api repos/OWNER/NAME --jq '.owner.id, .id'."
 }
 
 variable "oidc_issuer" {
