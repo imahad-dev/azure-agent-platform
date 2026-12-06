@@ -1,0 +1,15 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Real values (email, subscription id) stay local; only the example is committed
+*.tfvars
+!*.tfvars.example
+backend.hcl
+
+# Python
+__pycache__/
+.venv/
+.env

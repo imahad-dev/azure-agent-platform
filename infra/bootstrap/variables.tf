@@ -1,0 +1,45 @@
+variable "subscription_id" {
+  type        = string
+  description = "Azure for Students subscription id (az account show --query id -o tsv)."
+}
+
+variable "location" {
+  type        = string
+  description = "One of the regions your subscription allows (scripts/find-allowed-regions.ps1)."
+}
+
+variable "alert_email" {
+  type        = string
+  sensitive   = true
+  description = "Where budget alerts go. Kept in terraform.tfvars, which is gitignored."
+}
+
+variable "budget_amount" {
+  type        = number
+  default     = 5
+  description = "Monthly budget in USD. Alerts at 50% actual and 100% forecast."
+}
+
+variable "github_repo" {
+  type        = string
+  default     = "imahad-dev/azure-agent-platform"
+  description = "owner/name of the repo whose pipeline deploys."
+}
+
+variable "oidc_issuer" {
+  type        = string
+  default     = "https://token.actions.githubusercontent.com"
+  description = "OIDC issuer of the CI system."
+}
+
+variable "ci_subjects" {
+  type        = list(string)
+  default     = []
+  description = "Override federated credential subjects (e.g. for Azure DevOps). Empty = GitHub main + pull_request."
+}
+
+variable "extra_allowed_resource_types" {
+  type        = list(string)
+  default     = []
+  description = "Temporarily allow more types, e.g. [\"Microsoft.ContainerService/managedClusters\"] for the short AKS demo."
+}
