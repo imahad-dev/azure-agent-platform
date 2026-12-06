@@ -32,7 +32,7 @@ jobs:
         working-directory: services/agent
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # no moving major tag published
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
