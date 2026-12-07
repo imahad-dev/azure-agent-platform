@@ -10,10 +10,10 @@ from openai import OpenAI
 
 @lru_cache
 def client() -> OpenAI:
-    return OpenAI(
-        base_url=os.getenv("LLM_BASE_URL", "https://models.github.ai/inference"),
-        api_key=os.environ["LLM_API_KEY"],  # KeyError on first model call if unset, not a silent 401
-    )
+    key = os.getenv("LLM_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("LLM_API_KEY is empty: set it in .env (for Ollama any value works, e.g. 'ollama')")
+    return OpenAI(base_url=os.getenv("LLM_BASE_URL", "https://models.github.ai/inference"), api_key=key)
 
 
 def model() -> str:

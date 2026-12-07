@@ -34,6 +34,14 @@ def test_triage_stores_drafts(api):
     assert [t["status"] for t in api.get("/tickets").json()] == ["pending_approval"]
 
 
+def test_missing_key_returns_503_with_the_fix(api, monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "")
+    main.llm.client.cache_clear()
+    r = api.post("/runbook/ask", json={"question": "disk is full"})
+    main.llm.client.cache_clear()
+    assert r.status_code == 503 and "LLM_API_KEY" in r.json()["detail"]
+
+
 def test_input_is_validated(api):
     use(FakeLLM())  # no responses: a model call here would fail the test
     assert api.post("/runbook/ask", json={"question": ""}).status_code == 422

@@ -4,7 +4,7 @@ import logging
 from typing import Annotated
 
 import openai
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -20,7 +20,10 @@ TICKETS: list[dict] = []
 
 
 def get_llm() -> openai.OpenAI:
-    return llm.client()
+    try:
+        return llm.client()
+    except RuntimeError as exc:  # misconfiguration: say what to fix instead of a bare 500
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 LLM = Annotated[openai.OpenAI, Depends(get_llm)]
