@@ -21,13 +21,13 @@ A governed platform for internal AI agents on Azure: Entra-authenticated API gat
 
 ## M1: run the agents locally
 
-One FastAPI service, two agents, any OpenAI-compatible model (GitHub Models free tier by default, Ollama, or Azure OpenAI later) chosen by env vars only:
+One FastAPI service, two agents, any OpenAI-compatible model (Groq free tier by default, local Ollama, or Azure OpenAI later) chosen by env vars only:
 
 - **Runbook agent** `POST /runbook/ask`: answers from `services/agent/runbooks/*.md`, citing the sections used. Questions no runbook covers get "no runbook covers this" without a model call.
 - **Triage agent** `POST /triage`: calls `get_alerts`, then `create_ticket`. Tool arguments from the model are validated, the loop stops after 5 model turns, and tickets are only drafts (`pending_approval`) until the approval flow lands in M3. `GET /tickets` lists them.
 
 ```powershell
-copy .env.example .env          # set LLM_API_KEY (a GitHub token with Models: read)
+copy .env.example .env          # set LLM_API_KEY (a free key from console.groq.com)
 docker compose up --build
 curl.exe -s localhost:8000/runbook/ask -H "Content-Type: application/json" -d '{\"question\": \"disk is full, how do I free space?\"}'
 curl.exe -s localhost:8000/triage -H "Content-Type: application/json" -d '{\"description\": \"checkout-api is slow and timing out\"}'
