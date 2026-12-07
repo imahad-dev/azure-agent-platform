@@ -22,3 +22,8 @@ output "ci_login" {
 output "platform_resource_group" {
   value = azurerm_resource_group.platform.name
 }
+
+output "key_vault_name" {
+  description = "Set the LLM key here once: az keyvault secret set --vault-name <this> -n llm-api-key --value <key>"
+  value       = azurerm_key_vault.platform.name
+}

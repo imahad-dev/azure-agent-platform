@@ -19,14 +19,18 @@ jobs:
           terraform_version: 1.17.2
       - name: terraform fmt
         run: terraform fmt -check -recursive infra
-      - name: terraform validate (bootstrap)
-        working-directory: infra/bootstrap
+      - name: terraform validate
         run: |
-          terraform init -backend=false -input=false
-          terraform validate
+          for d in infra/bootstrap infra/envs/student; do
+            terraform -chdir=$d init -backend=false -input=false
+            terraform -chdir=$d validate
+          done
 
   agent:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push the image to GHCR (main only)
     defaults:
       run:
         working-directory: services/agent
@@ -37,27 +41,50 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q # fake model: no token, no network, $0
-      - run: docker build -t ops-copilot-agent .
+      - run: docker build -t "$IMAGE" --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" .
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/agent:${{ github.sha }}
+      - name: Push image (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}/agent:${{ github.sha }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE"
 
-  # Passwordless login: GitHub's OIDC token is exchanged for the id-aap-ci managed
-  # identity. Its federated credentials trust only main and same-repo PRs, so fork
-  # PRs skip this job instead of failing.
-  azure-login:
-    needs: validate
+  # Student env: plan on PRs, apply on main. Passwordless: GitHub's OIDC token is
+  # exchanged for the id-aap-ci managed identity, whose federated credentials trust
+  # only main and same-repo PRs, so fork PRs skip this job instead of failing.
+  student:
+    needs: [validate, agent]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    concurrency: student-env # never two applies at once
     permissions:
       contents: read
       id-token: write
+    defaults:
+      run:
+        working-directory: infra/envs/student
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_key_vault_name: ${{ vars.KEY_VAULT_NAME }}
+      TF_VAR_allowed_ip_ranges: ${{ vars.ALLOWED_IP_RANGES }} # JSON list, e.g. ["203.0.113.7/32"]
+      TF_VAR_image: ghcr.io/${{ github.repository }}/agent:${{ github.sha }}
     steps:
-      - uses: azure/login@v3
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Check each role the identity holds
+          terraform_version: 1.17.2
+          terraform_wrapper: false # wrapper garbles `terraform output -raw`
+      - run: terraform init -input=false -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}"
+      - run: terraform plan -input=false -out=student.tfplan
+      - name: terraform apply (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          az account show --query "{subscription:name, identity:user.name}" -o table   # Reader (subscription)
-          az group show -n rg-aap-student --query "{rg:name, location:location}" -o table  # Contributor (platform RG)
-          az storage blob list --auth-mode login \
-            --account-name "${{ vars.TFSTATE_STORAGE_ACCOUNT }}" -c tfstate -o table   # Blob Data Contributor (state)
+          terraform apply -input=false student.tfplan
+          echo "Agent: $(terraform output -raw agent_url)" >> "$GITHUB_STEP_SUMMARY"
