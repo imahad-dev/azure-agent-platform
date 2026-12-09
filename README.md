@@ -13,7 +13,7 @@ A governed platform for internal AI agents on Azure: Entra-authenticated API gat
 
 - [x] **M0 – Setup** (applied to the student subscription, southeastasia): state store, budget alert, policy guard, CI identity (`infra/bootstrap`)
 - [x] **M1 – Agents run locally** (live in Docker on Groq's free gpt-oss-120b; tests green in CI): runbook and triage agents (`services/agent`)
-- [ ] M2 – Student infra live
+- [x] **M2 – Student infra live** (agent on Container Apps, deployed by CI on every push to main): `infra/envs/student`
 - [ ] M3 – APIM + governance
 - [ ] M4 – Enterprise env validated
 - [ ] M5 – CI/CD with eval and red-team gates
