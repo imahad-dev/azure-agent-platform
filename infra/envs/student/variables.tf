@@ -9,7 +9,7 @@ variable "key_vault_name" {
 
 variable "image" {
   type        = string
-  description = "Agent image, e.g. ghcr.io/<owner>/azure-agent-platform/agent:<git sha>. CI sets it."
+  description = "Agent image, e.g. ghcr.io/<owner>/azure-agent-platform:<git sha>. CI sets it."
 }
 
 variable "allowed_ip_ranges" {

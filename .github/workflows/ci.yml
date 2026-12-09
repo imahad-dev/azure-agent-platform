@@ -43,11 +43,11 @@ jobs:
       - run: uv run pytest -q # fake model: no token, no network, $0
       - run: docker build -t "$IMAGE" --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" .
         env:
-          IMAGE: ghcr.io/${{ github.repository }}/agent:${{ github.sha }}
+          IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
       - name: Push image (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          IMAGE: ghcr.io/${{ github.repository }}/agent:${{ github.sha }}
+          IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker push "$IMAGE"
@@ -74,7 +74,7 @@ jobs:
       TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_key_vault_name: ${{ vars.KEY_VAULT_NAME }}
       TF_VAR_allowed_ip_ranges: ${{ vars.ALLOWED_IP_RANGES }} # JSON list, e.g. ["203.0.113.7/32"]
-      TF_VAR_image: ghcr.io/${{ github.repository }}/agent:${{ github.sha }}
+      TF_VAR_image: ghcr.io/${{ github.repository }}:${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
       - uses: hashicorp/setup-terraform@v4
