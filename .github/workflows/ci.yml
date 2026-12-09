@@ -41,7 +41,7 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q # fake model: no token, no network, $0
-      - run: docker build -t "$IMAGE" --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" .
+      - run: docker build --provenance=false --sbom=false -t "$IMAGE" --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" .
         env:
           IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
       - name: Push image (main only)
