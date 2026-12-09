@@ -19,6 +19,25 @@ A governed platform for internal AI agents on Azure: Entra-authenticated API gat
 - [ ] M5 – CI/CD with eval and red-team gates
 - [ ] M6 – Proof and polish
 
+## M2: the student env on Azure
+
+CI deploys on every push to `main` (`plan` on PRs). Nothing to run by hand after bootstrap:
+
+- **Build:** the agent image goes to GHCR as `ghcr.io/<owner>/azure-agent-platform:<git sha>`.
+- **Deploy:** Terraform (`infra/envs/student`) logs in with OIDC and applies: Log Analytics (capped at 0.1 GB/day), a Container Apps environment and the agent app, scaling 0 to 1 replica.
+- **Secrets:** the app reads the LLM key from Key Vault at runtime with its own managed identity. The key is never in Terraform state, CI or the repo.
+- **Access:** until APIM and Entra land in M3, ingress allows only the IPs in the `ALLOWED_IP_RANGES` repo variable.
+
+One-time setup after bootstrap (`kv` is the bootstrap output `key_vault_name`):
+
+```powershell
+az keyvault secret set --vault-name <kv> -n llm-api-key --value <groq key>
+gh variable set KEY_VAULT_NAME --body <kv>
+gh variable set ALLOWED_IP_RANGES --body '["<your ip>/32"]'
+```
+
+The environment is created with `azapi` and `environmentMode = WorkloadProfiles`: Azure now creates new environments in Express mode by default, and Express can't use Key Vault references.
+
 ## M1: run the agents locally
 
 One FastAPI service, two agents, any OpenAI-compatible model (Groq free tier by default, local Ollama, or Azure OpenAI later) chosen by env vars only:
