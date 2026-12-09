@@ -9,6 +9,10 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 5.0"
     }
+    azapi = {
+      source  = "Azure/azapi"
+      version = "~> 2.14"
+    }
   }
   # storage_account_name comes from -backend-config (bootstrap output backend_config)
   backend "azurerm" {
@@ -24,6 +28,10 @@ provider "azurerm" {
   subscription_id                = var.subscription_id
   storage_use_azuread            = true
   resource_providers_to_register = [] # bootstrap registered them; CI can't
+}
+
+provider "azapi" {
+  subscription_id = var.subscription_id
 }
 
 locals {
@@ -60,19 +68,41 @@ resource "azurerm_log_analytics_workspace" "platform" {
   tags                = local.tags
 }
 
-resource "azurerm_container_app_environment" "platform" {
-  name                       = "cae-aap-student"
-  resource_group_name        = local.rg
-  location                   = data.azurerm_resource_group.platform.location
-  logs_destination           = "log-analytics"
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.platform.id
-  tags                       = local.tags
+# azapi, not azurerm: Azure now creates environments in "Express" mode unless
+# environmentMode is set, and Express can't use Key Vault secret references.
+# azurerm 5.x has no argument for the mode. Consumption profile: scale to zero, no fixed fee.
+resource "azapi_resource" "cae" {
+  type      = "Microsoft.App/managedEnvironments@2026-07-01"
+  name      = "cae-aap-student"
+  parent_id = data.azurerm_resource_group.platform.id
+  location  = data.azurerm_resource_group.platform.location
+  tags      = local.tags
+
+  body = {
+    properties = {
+      environmentMode  = "WorkloadProfiles"
+      workloadProfiles = [{ name = "Consumption", workloadProfileType = "Consumption" }]
+      appLogsConfiguration = {
+        destination = "log-analytics"
+        logAnalyticsConfiguration = {
+          customerId = azurerm_log_analytics_workspace.platform.workspace_id
+        }
+      }
+    }
+  }
+  sensitive_body = {
+    properties = {
+      appLogsConfiguration = {
+        logAnalyticsConfiguration = { sharedKey = azurerm_log_analytics_workspace.platform.primary_shared_key }
+      }
+    }
+  }
 }
 
 resource "azurerm_container_app" "agent" {
   name                         = "ca-aap-agent"
   resource_group_name          = local.rg
-  container_app_environment_id = azurerm_container_app_environment.platform.id
+  container_app_environment_id = azapi_resource.cae.id
   revision_mode                = "Single"
   tags                         = local.tags
 
