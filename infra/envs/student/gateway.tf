@@ -24,6 +24,12 @@ locals {
 
 data "azurerm_client_config" "current" {}
 
+# Created by bootstrap, which can grant it the Entra role the API requires before issuing it tokens.
+data "azurerm_user_assigned_identity" "gateway" {
+  name                = "id-aap-gateway"
+  resource_group_name = local.rg
+}
+
 resource "azurerm_api_management" "gw" {
   name                = "apim-aap-${local.suffix}"
   resource_group_name = local.rg
@@ -34,7 +40,8 @@ resource "azurerm_api_management" "gw" {
   tags                = local.tags
 
   identity {
-    type = "SystemAssigned" # how the gateway proves itself to the app (Easy Auth below)
+    type         = "UserAssigned" # how the gateway proves itself to the app (Easy Auth below)
+    identity_ids = [data.azurerm_user_assigned_identity.gateway.id]
   }
 }
 
@@ -93,7 +100,7 @@ resource "azurerm_api_management_api_policy" "agent" {
         </set-header>
         <set-header name="Ocp-Apim-Subscription-Key" exists-action="delete" />
         <!-- replaces the caller's token: the app only accepts the gateway's identity -->
-        <authentication-managed-identity resource="${local.audience}" />
+        <authentication-managed-identity resource="${local.audience}" client-id="${data.azurerm_user_assigned_identity.gateway.client_id}" />
       </inbound>
       <backend><base /></backend>
       <outbound><base /></outbound>
@@ -196,7 +203,7 @@ resource "azapi_resource" "agent_auth" {
           validation = {
             allowedAudiences = [local.audience]
             defaultAuthorizationPolicy = {
-              allowedPrincipals = { identities = [azurerm_api_management.gw.identity[0].principal_id] }
+              allowedPrincipals = { identities = [data.azurerm_user_assigned_identity.gateway.principal_id] }
             }
           }
         }

@@ -35,6 +35,11 @@ resource "azuread_application" "api" {
     description          = "Approve draft tickets."
     allowed_member_types = ["User"]
   }
+
+  lifecycle {
+    # Set by azuread_application_identifier_uri below; without this every apply would remove it.
+    ignore_changes = [identifier_uris]
+  }
 }
 
 # api://<client id> is the URI tenants accept without a verified domain.
@@ -92,4 +97,19 @@ resource "azurerm_role_assignment" "agent_tables" {
   scope                = azurerm_storage_account.data.id
   role_definition_name = "Storage Table Data Contributor"
   principal_id         = azurerm_user_assigned_identity.agent.principal_id
+}
+
+# The gateway's identity lives here, not in the student env: the API requires a role assignment
+# before Entra issues tokens for it, and only this Owner-run stack can grant Entra roles.
+resource "azurerm_user_assigned_identity" "gateway" {
+  name                = "id-aap-gateway"
+  resource_group_name = azurerm_resource_group.platform.name
+  location            = var.location
+  tags                = local.tags
+}
+
+resource "azuread_app_role_assignment" "gateway" {
+  app_role_id         = azuread_application.api.app_role_ids["Agent.Invoke"]
+  principal_object_id = azurerm_user_assigned_identity.gateway.principal_id
+  resource_object_id  = azuread_service_principal.api.object_id
 }
