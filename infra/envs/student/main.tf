@@ -1,6 +1,6 @@
 # Student env: the agent on Container Apps (Consumption, scales to zero).
 # Applied by CI on every push to main. Target: $0/month inside the free grants.
-# shortcut: flat resources, no modules yet; M4 extracts modules with feature flags (ADR 0001).
+# The platform itself is infra/modules/agent_platform; this root feeds it bootstrap-made pieces.
 
 terraform {
   required_version = ">= 1.9"
@@ -35,7 +35,8 @@ provider "azapi" {
 }
 
 locals {
-  rg = "rg-aap-student"
+  rg     = "rg-aap-student"
+  suffix = substr(sha1(var.subscription_id), 0, 6) # same suffix bootstrap uses
   tags = {
     project    = "azure-agent-platform"
     env        = "student"
@@ -43,13 +44,20 @@ locals {
   }
 }
 
+data "azurerm_client_config" "current" {}
+
 data "azurerm_resource_group" "platform" {
   name = local.rg
 }
 
-# Created by bootstrap (needs Owner to grant roles)
+# Created by bootstrap (needs Owner to grant roles, and Entra rights for the gateway's API role)
 data "azurerm_user_assigned_identity" "agent" {
   name                = "id-aap-agent"
+  resource_group_name = local.rg
+}
+
+data "azurerm_user_assigned_identity" "gateway" {
+  name                = "id-aap-gateway"
   resource_group_name = local.rg
 }
 
@@ -63,116 +71,107 @@ data "azurerm_storage_account" "data" {
   resource_group_name = local.rg
 }
 
-resource "azurerm_log_analytics_workspace" "platform" {
-  name                = "log-aap-student"
+module "platform" {
+  source = "../../modules/agent_platform"
+
   resource_group_name = local.rg
+  resource_group_id   = data.azurerm_resource_group.platform.id
   location            = data.azurerm_resource_group.platform.location
-  sku                 = "PerGB2018"
-  retention_in_days   = 30
-  daily_quota_gb      = 0.1 # ~3 GB/month, inside the 5 GB free allowance
   tags                = local.tags
+  names = {
+    log  = "log-aap-student"
+    cae  = "cae-aap-student"
+    app  = "ca-aap-agent"
+    apim = "apim-aap-${local.suffix}"
+  }
+
+  agent_identity = {
+    id        = data.azurerm_user_assigned_identity.agent.id
+    client_id = data.azurerm_user_assigned_identity.agent.client_id
+  }
+  gateway_identity = {
+    id           = data.azurerm_user_assigned_identity.gateway.id
+    client_id    = data.azurerm_user_assigned_identity.gateway.client_id
+    principal_id = data.azurerm_user_assigned_identity.gateway.principal_id
+  }
+  llm_key_secret_id      = "${data.azurerm_key_vault.platform.vault_uri}secrets/llm-api-key"
+  tickets_table_endpoint = data.azurerm_storage_account.data.primary_table_endpoint
+  api_client_id          = var.api_client_id
+  tenant_id              = data.azurerm_client_config.current.tenant_id
+
+  image        = var.image
+  llm_base_url = var.llm_base_url
+  llm_model    = var.llm_model
+
+  # shortcut: two demo tenants with the same limits; give each its own numbers when there are real ones
+  tenants = {
+    tenant-a = { calls_per_minute = 10, calls_per_month = 1000 }
+    tenant-b = { calls_per_minute = 10, calls_per_month = 1000 }
+  }
 }
 
-# azapi, not azurerm: Azure now creates environments in "Express" mode unless
-# environmentMode is set, and Express can't use Key Vault secret references.
-# azurerm 5.x has no argument for the mode. Consumption profile: scale to zero, no fixed fee.
-resource "azapi_resource" "cae" {
-  type      = "Microsoft.App/managedEnvironments@2026-07-01"
-  name      = "cae-aap-student"
-  parent_id = data.azurerm_resource_group.platform.id
-  location  = data.azurerm_resource_group.platform.location
-  tags      = local.tags
-
-  body = {
-    properties = {
-      environmentMode  = "WorkloadProfiles"
-      workloadProfiles = [{ name = "Consumption", workloadProfileType = "Consumption" }]
-      appLogsConfiguration = {
-        destination = "log-analytics"
-        logAnalyticsConfiguration = {
-          customerId = azurerm_log_analytics_workspace.platform.workspace_id
-        }
-      }
-    }
-  }
-  sensitive_body = {
-    properties = {
-      appLogsConfiguration = {
-        logAnalyticsConfiguration = { sharedKey = azurerm_log_analytics_workspace.platform.primary_shared_key }
-      }
-    }
-  }
+# M4 refactor: the resources moved into the module; these keep their state instead of replacing them.
+moved {
+  from = azurerm_log_analytics_workspace.platform
+  to   = module.platform.azurerm_log_analytics_workspace.platform
 }
 
-resource "azurerm_container_app" "agent" {
-  name                         = "ca-aap-agent"
-  resource_group_name          = local.rg
-  container_app_environment_id = azapi_resource.cae.id
-  revision_mode                = "Single"
-  tags                         = local.tags
+moved {
+  from = azapi_resource.cae
+  to   = module.platform.azapi_resource.cae
+}
 
-  identity {
-    type         = "UserAssigned"
-    identity_ids = [data.azurerm_user_assigned_identity.agent.id]
-  }
+moved {
+  from = azurerm_container_app.agent
+  to   = module.platform.azurerm_container_app.agent
+}
 
-  # Read at runtime with the app's identity; the value never enters state or CI.
-  secret {
-    name                = "llm-api-key"
-    key_vault_secret_id = "${data.azurerm_key_vault.platform.vault_uri}secrets/llm-api-key"
-    identity            = data.azurerm_user_assigned_identity.agent.id
-  }
+moved {
+  from = azapi_resource.agent_auth
+  to   = module.platform.azapi_resource.agent_auth
+}
 
-  ingress {
-    external_enabled = true
-    target_port      = 8000
-    traffic_weight {
-      latest_revision = true
-      percentage      = 100
-    }
-    # No IP allowlist: APIM Consumption has no fixed IP. Easy Auth (gateway.tf) admits only the gateway.
-  }
+moved {
+  from = azurerm_api_management.gw
+  to   = module.platform.azurerm_api_management.gw
+}
 
-  template {
-    min_replicas = 0 # scale to zero: no requests, no cost
-    max_replicas = 1 # cost cap; tickets live in Table Storage, so raising it is safe
+moved {
+  from = azurerm_api_management_api.agent
+  to   = module.platform.azurerm_api_management_api.agent
+}
 
-    container {
-      name   = "agent"
-      image  = var.image
-      cpu    = 0.25
-      memory = "0.5Gi"
+moved {
+  from = azurerm_api_management_api_operation.op
+  to   = module.platform.azurerm_api_management_api_operation.op
+}
 
-      env {
-        name        = "LLM_API_KEY"
-        secret_name = "llm-api-key"
-      }
-      env {
-        name  = "LLM_BASE_URL"
-        value = var.llm_base_url
-      }
-      env {
-        name  = "LLM_MODEL"
-        value = var.llm_model
-      }
-      env {
-        name  = "TICKETS_TABLE_ENDPOINT"
-        value = data.azurerm_storage_account.data.primary_table_endpoint
-      }
-      env {
-        name  = "AZURE_CLIENT_ID" # tells DefaultAzureCredential which identity to use
-        value = data.azurerm_user_assigned_identity.agent.client_id
-      }
+moved {
+  from = azurerm_api_management_api_operation_policy.approve
+  to   = module.platform.azurerm_api_management_api_operation_policy.approve
+}
 
-      readiness_probe {
-        transport = "HTTP"
-        port      = 8000
-        path      = "/healthz"
-      }
-    }
-  }
+moved {
+  from = azurerm_api_management_api_policy.agent
+  to   = module.platform.azurerm_api_management_api_policy.agent
+}
 
-  lifecycle {
-    ignore_changes = [secret] # value comes from Key Vault, see the provider note
-  }
+moved {
+  from = azurerm_api_management_product.tenant
+  to   = module.platform.azurerm_api_management_product.tenant
+}
+
+moved {
+  from = azurerm_api_management_product_api.tenant
+  to   = module.platform.azurerm_api_management_product_api.tenant
+}
+
+moved {
+  from = azurerm_api_management_product_policy.tenant
+  to   = module.platform.azurerm_api_management_product_policy.tenant
+}
+
+moved {
+  from = azurerm_api_management_subscription.tenant
+  to   = module.platform.azurerm_api_management_subscription.tenant
 }

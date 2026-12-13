@@ -4,15 +4,7 @@
 # Consumption can't key limits on anything but the subscription (no rate-limit-by-key), so tenant = product.
 
 locals {
-  suffix   = substr(sha1(var.subscription_id), 0, 6) # same suffix bootstrap uses
   audience = "api://${var.api_client_id}"
-  tenant   = data.azurerm_client_config.current.tenant_id
-
-  # shortcut: two demo tenants with the same limits; give each its own numbers when there are real ones
-  tenants = {
-    tenant-a = { calls_per_minute = 10, calls_per_month = 1000 }
-    tenant-b = { calls_per_minute = 10, calls_per_month = 1000 }
-  }
 
   operations = {
     ask     = { method = "POST", url = "/runbook/ask" }
@@ -22,32 +14,24 @@ locals {
   }
 }
 
-data "azurerm_client_config" "current" {}
-
-# Created by bootstrap, which can grant it the Entra role the API requires before issuing it tokens.
-data "azurerm_user_assigned_identity" "gateway" {
-  name                = "id-aap-gateway"
-  resource_group_name = local.rg
-}
-
 resource "azurerm_api_management" "gw" {
-  name                = "apim-aap-${local.suffix}"
-  resource_group_name = local.rg
-  location            = data.azurerm_resource_group.platform.location
+  name                = var.names.apim
+  resource_group_name = var.resource_group_name
+  location            = var.location
   publisher_name      = "azure-agent-platform"
   publisher_email     = "noreply@example.com" # required field; Consumption has no portal that mails it
   sku_name            = "Consumption_0"
-  tags                = local.tags
+  tags                = var.tags
 
   identity {
     type         = "UserAssigned" # how the gateway proves itself to the app (Easy Auth below)
-    identity_ids = [data.azurerm_user_assigned_identity.gateway.id]
+    identity_ids = [var.gateway_identity.id]
   }
 }
 
 resource "azurerm_api_management_api" "agent" {
   name                  = "agent"
-  resource_group_name   = local.rg
+  resource_group_name   = var.resource_group_name
   api_management_name   = azurerm_api_management.gw.name
   revision              = "1"
   display_name          = "Ops Copilot agent"
@@ -62,7 +46,7 @@ resource "azurerm_api_management_api_operation" "op" {
   operation_id        = each.key
   api_name            = azurerm_api_management_api.agent.name
   api_management_name = azurerm_api_management.gw.name
-  resource_group_name = local.rg
+  resource_group_name = var.resource_group_name
   display_name        = "${each.value.method} ${each.value.url}"
   method              = each.value.method
   url_template        = each.value.url
@@ -80,12 +64,12 @@ resource "azurerm_api_management_api_operation" "op" {
 resource "azurerm_api_management_api_policy" "agent" {
   api_name            = azurerm_api_management_api.agent.name
   api_management_name = azurerm_api_management.gw.name
-  resource_group_name = local.rg
+  resource_group_name = var.resource_group_name
   xml_content         = <<-XML
     <policies>
       <inbound>
         <base />
-        <validate-azure-ad-token tenant-id="${local.tenant}" output-token-variable-name="jwt">
+        <validate-azure-ad-token tenant-id="${var.tenant_id}" output-token-variable-name="jwt">
           <audiences><audience>${local.audience}</audience></audiences>
           <required-claims>
             <claim name="roles" match="any"><value>Agent.Invoke</value></claim>
@@ -100,7 +84,7 @@ resource "azurerm_api_management_api_policy" "agent" {
         </set-header>
         <set-header name="Ocp-Apim-Subscription-Key" exists-action="delete" />
         <!-- replaces the caller's token: the app only accepts the gateway's identity -->
-        <authentication-managed-identity resource="${local.audience}" client-id="${data.azurerm_user_assigned_identity.gateway.client_id}" />
+        <authentication-managed-identity resource="${local.audience}" client-id="${var.gateway_identity.client_id}" />
       </inbound>
       <backend><base /></backend>
       <outbound><base /></outbound>
@@ -113,12 +97,12 @@ resource "azurerm_api_management_api_policy" "agent" {
 resource "azurerm_api_management_api_operation_policy" "approve" {
   api_name            = azurerm_api_management_api.agent.name
   api_management_name = azurerm_api_management.gw.name
-  resource_group_name = local.rg
+  resource_group_name = var.resource_group_name
   operation_id        = azurerm_api_management_api_operation.op["approve"].operation_id
   xml_content         = <<-XML
     <policies>
       <inbound>
-        <validate-azure-ad-token tenant-id="${local.tenant}" failed-validation-httpcode="403">
+        <validate-azure-ad-token tenant-id="${var.tenant_id}" failed-validation-httpcode="403">
           <audiences><audience>${local.audience}</audience></audiences>
           <required-claims>
             <claim name="roles" match="any"><value>Tickets.Approve</value></claim>
@@ -134,29 +118,29 @@ resource "azurerm_api_management_api_operation_policy" "approve" {
 }
 
 resource "azurerm_api_management_product" "tenant" {
-  for_each              = local.tenants
+  for_each              = var.tenants
   product_id            = each.key
   display_name          = each.key
   api_management_name   = azurerm_api_management.gw.name
-  resource_group_name   = local.rg
+  resource_group_name   = var.resource_group_name
   subscription_required = true
   approval_required     = false
   published             = true
 }
 
 resource "azurerm_api_management_product_api" "tenant" {
-  for_each            = local.tenants
+  for_each            = var.tenants
   product_id          = azurerm_api_management_product.tenant[each.key].product_id
   api_name            = azurerm_api_management_api.agent.name
   api_management_name = azurerm_api_management.gw.name
-  resource_group_name = local.rg
+  resource_group_name = var.resource_group_name
 }
 
 resource "azurerm_api_management_product_policy" "tenant" {
-  for_each            = local.tenants
+  for_each            = var.tenants
   product_id          = azurerm_api_management_product.tenant[each.key].product_id
   api_management_name = azurerm_api_management.gw.name
-  resource_group_name = local.rg
+  resource_group_name = var.resource_group_name
   xml_content         = <<-XML
     <policies>
       <inbound>
@@ -172,12 +156,13 @@ resource "azurerm_api_management_product_policy" "tenant" {
 }
 
 resource "azurerm_api_management_subscription" "tenant" {
-  for_each            = local.tenants
+  for_each            = var.tenants
   display_name        = each.key
   product_id          = azurerm_api_management_product.tenant[each.key].id
   api_management_name = azurerm_api_management.gw.name
-  resource_group_name = local.rg
+  resource_group_name = var.resource_group_name
   state               = "active"
+  allow_tracing       = false # tracing exposes request internals to key holders
 }
 
 # Easy Auth on the app: only tokens issued to the gateway's identity get past, except /healthz.
@@ -198,12 +183,12 @@ resource "azapi_resource" "agent_auth" {
           enabled = true
           registration = {
             clientId     = var.api_client_id
-            openIdIssuer = "https://sts.windows.net/${local.tenant}/v2.0"
+            openIdIssuer = "https://sts.windows.net/${var.tenant_id}/v2.0"
           }
           validation = {
             allowedAudiences = [local.audience]
             defaultAuthorizationPolicy = {
-              allowedPrincipals = { identities = [data.azurerm_user_assigned_identity.gateway.principal_id] }
+              allowedPrincipals = { identities = [var.gateway_identity.principal_id] }
             }
           }
         }
