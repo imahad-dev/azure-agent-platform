@@ -5,8 +5,8 @@ resource "azurerm_log_analytics_workspace" "platform" {
   resource_group_name = var.resource_group_name
   location            = var.location
   sku                 = "PerGB2018"
-  retention_in_days   = 30
-  daily_quota_gb      = 0.1 # ~3 GB/month, inside the 5 GB free allowance
+  retention_in_days   = var.log_retention_days
+  daily_quota_gb      = var.log_daily_quota_gb
   tags                = var.tags
 }
 
@@ -21,16 +21,23 @@ resource "azapi_resource" "cae" {
   tags      = var.tags
 
   body = {
-    properties = {
-      environmentMode  = "WorkloadProfiles"
-      workloadProfiles = [{ name = "Consumption", workloadProfileType = "Consumption" }]
-      appLogsConfiguration = {
-        destination = "log-analytics"
-        logAnalyticsConfiguration = {
-          customerId = azurerm_log_analytics_workspace.platform.workspace_id
+    properties = merge(
+      {
+        environmentMode  = "WorkloadProfiles"
+        workloadProfiles = [{ name = "Consumption", workloadProfileType = "Consumption" }]
+        appLogsConfiguration = {
+          destination = "log-analytics"
+          logAnalyticsConfiguration = {
+            customerId = azurerm_log_analytics_workspace.platform.workspace_id
+          }
         }
-      }
-    }
+      },
+      # Private: reachable only inside the VNet (APIM gets in through its VNet integration).
+      [for n in(var.network == null ? [] : [var.network]) : {
+        vnetConfiguration = { infrastructureSubnetId = n.cae_subnet_id, internal = true }
+        zoneRedundant     = var.zone_redundant
+      }]...
+    )
   }
   sensitive_body = {
     properties = {
@@ -69,11 +76,12 @@ resource "azurerm_container_app" "agent" {
       percentage      = 100
     }
     # No IP allowlist: APIM Consumption has no fixed IP. Easy Auth (gateway.tf) admits only the gateway.
+    # With network set, "external" means visible inside the VNet only: the environment is internal.
   }
 
   template {
-    min_replicas = 0 # scale to zero: no requests, no cost
-    max_replicas = 1 # cost cap; tickets live in Table Storage, so raising it is safe
+    min_replicas = var.replicas.min
+    max_replicas = var.replicas.max
 
     container {
       name   = "agent"
@@ -113,4 +121,27 @@ resource "azurerm_container_app" "agent" {
   lifecycle {
     ignore_changes = [secret] # value comes from Key Vault, see the provider note
   }
+}
+
+# An internal environment has no public DNS: the VNet resolves its apps through this zone.
+resource "azurerm_private_dns_zone" "cae" {
+  count               = var.network == null ? 0 : 1
+  name                = azapi_resource.cae.output.properties.defaultDomain
+  resource_group_name = var.resource_group_name
+  tags                = var.tags
+}
+
+resource "azurerm_private_dns_a_record" "cae" {
+  count               = var.network == null ? 0 : 1
+  name                = "*"
+  private_dns_zone_id = azurerm_private_dns_zone.cae[0].id
+  ttl                 = 300
+  records             = [azapi_resource.cae.output.properties.staticIp]
+}
+
+resource "azurerm_private_dns_zone_virtual_network_link" "cae" {
+  count               = var.network == null ? 0 : 1
+  name                = "cae"
+  private_dns_zone_id = azurerm_private_dns_zone.cae[0].id
+  virtual_network_id  = var.network.vnet_id
 }

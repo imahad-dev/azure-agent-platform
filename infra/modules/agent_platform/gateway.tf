@@ -1,4 +1,4 @@
-# M3 gateway: APIM Consumption in front of the agent ($0 fixed cost, pay per call past the free grant).
+# Gateway: APIM in front of the agent. Student: Consumption ($0 fixed cost, pay per call past the free grant).
 # Every call needs an Entra token with the Agent.Invoke role plus a subscription key. The key's product
 # is the tenant: it sets the per-tenant rate limit and quota, and the X-Tenant header the app trusts.
 # Consumption can't key limits on anything but the subscription (no rate-limit-by-key), so tenant = product.
@@ -20,8 +20,17 @@ resource "azurerm_api_management" "gw" {
   location            = var.location
   publisher_name      = "azure-agent-platform"
   publisher_email     = "noreply@example.com" # required field; Consumption has no portal that mails it
-  sku_name            = "Consumption_0"
+  sku_name            = var.apim_sku
   tags                = var.tags
+
+  # Outbound VNet integration (v2 SKUs): how the gateway reaches the internal environment.
+  virtual_network_type = var.network == null ? "None" : "External"
+  dynamic "virtual_network_configuration" {
+    for_each = var.network == null ? [] : [var.network.apim_subnet_id]
+    content {
+      subnet_id = virtual_network_configuration.value
+    }
+  }
 
   identity {
     type         = "UserAssigned" # how the gateway proves itself to the app (Easy Auth below)

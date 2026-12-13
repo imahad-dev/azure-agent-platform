@@ -70,3 +70,55 @@ variable "tenants" {
   description = "One APIM product per tenant, with its own limits."
   type        = map(object({ calls_per_minute = number, calls_per_month = number }))
 }
+
+# ---------- Feature flags (ADR 0001). Defaults are the student values: $0/month. ----------
+
+variable "apim_sku" {
+  description = "Consumption_0 (student, pay per call) or e.g. StandardV2_1 (enterprise: VNet integration, SLA)."
+  type        = string
+  default     = "Consumption_0"
+}
+
+variable "network" {
+  description = <<-EOT
+    null = public endpoints (student). Set = private networking: the Container Apps environment is
+    internal to the VNet and APIM reaches it through VNet integration. APIM needs a StandardV2+ SKU.
+  EOT
+  type = object({
+    vnet_id        = string
+    cae_subnet_id  = string # /27 or larger, delegated to Microsoft.App/environments
+    apim_subnet_id = string # delegated to Microsoft.Web/serverFarms
+  })
+  default = null
+  validation {
+    condition     = var.network == null || !startswith(var.apim_sku, "Consumption")
+    error_message = "APIM Consumption can't join a VNet: use a StandardV2 or PremiumV2 SKU with network."
+  }
+}
+
+variable "zone_redundant" {
+  description = "Spread the Container Apps environment over availability zones. Needs network."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.zone_redundant || var.network != null
+    error_message = "Zone redundancy needs a VNet-integrated environment: set network too."
+  }
+}
+
+variable "replicas" {
+  description = "min 0 scales to zero (student); production keeps warm replicas."
+  type        = object({ min = number, max = number })
+  default     = { min = 0, max = 1 }
+}
+
+variable "log_daily_quota_gb" {
+  description = "Log Analytics ingestion cap; 0.1 keeps student inside the free 5 GB/month, -1 = no cap."
+  type        = number
+  default     = 0.1
+}
+
+variable "log_retention_days" {
+  type    = number
+  default = 30
+}

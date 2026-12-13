@@ -21,7 +21,7 @@ jobs:
         run: terraform fmt -check -recursive infra
       - name: terraform validate
         run: |
-          for d in infra/bootstrap infra/envs/student; do
+          for d in infra/bootstrap infra/envs/student infra/envs/enterprise; do
             terraform -chdir=$d init -backend=false -input=false
             terraform -chdir=$d validate
           done
@@ -111,3 +111,54 @@ jobs:
           expect "$(code -H "Ocp-Apim-Subscription-Key: $KEY" "$GW/tickets")" 401 "gateway refuses calls without a token"
           expect "$(code -H "Ocp-Apim-Subscription-Key: $KEY" -H "Authorization: Bearer $TOKEN" "$GW/tickets")" 200 "token + key lists tickets"
           expect "$(code -X POST -H "Ocp-Apim-Subscription-Key: $KEY" -H "Authorization: Bearer $TOKEN" "$GW/tickets/00000000/approve")" 403 "CI identity can't approve"
+
+  # Enterprise env: NEVER applied (ADR 0001). Plan it against the real subscription, then gate the
+  # resolved plan on checkov (security) and price it with infracost, so the production design is
+  # proven correct, secure and costed for $0. Accepted checkov findings: infra/envs/enterprise/.checkov.yaml.
+  enterprise:
+    needs: [validate]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency: enterprise-plan
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/envs/enterprise
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_api_client_id: ${{ vars.API_CLIENT_ID }}
+      TF_VAR_api_sp_object_id: ${{ vars.API_SP_OBJECT_ID }}
+      TF_VAR_image: ghcr.io/${{ github.repository }}:${{ github.sha }}
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: terraform init -input=false -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}"
+      - name: terraform plan (never applied)
+        run: |
+          terraform plan -input=false -lock=false -out=enterprise.tfplan
+          terraform show -json enterprise.tfplan > plan.json
+          rm enterprise.tfplan # nothing left that could be applied
+      - name: checkov on the resolved plan
+        run: >
+          docker run --rm -v "$PWD:/w" bridgecrew/checkov:3.4.15
+          -f /w/plan.json --framework terraform_plan --config-file /w/.checkov.yaml --compact --quiet
+      - name: Set up infracost
+        if: env.INFRACOST_API_KEY != ''
+        uses: infracost/actions/setup@v5
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+      - name: infracost (monthly cost of the enterprise design)
+        if: env.INFRACOST_API_KEY != ''
+        run: |
+          infracost breakdown --path plan.json --format table | tee cost.txt
+          { echo '### Enterprise env: estimated monthly cost (never applied)'; echo '```'; cat cost.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

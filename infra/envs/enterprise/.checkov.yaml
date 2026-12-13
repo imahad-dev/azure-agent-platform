@@ -1,0 +1,17 @@
+# checkov runs on this env's resolved plan (terraform show -json), where inline skip comments
+# don't exist, so accepted findings live here, each with its reason. Anything new fails CI.
+skip-check:
+  # False positives: the plan links resources by ids only known after apply, so checkov can't see them.
+  - CKV2_AZURE_32 # Key Vault private endpoint: azurerm_private_endpoint.pe["vault"]
+  - CKV2_AZURE_33 # Storage private endpoint: azurerm_private_endpoint.pe["table"]
+  - CKV_AZURE_59  # Storage public access: disabled via public_network_access = "Disabled" (check reads the deprecated argument)
+  - CKV_AZURE_107 # APIM VNet: virtual_network_type = "External" with a subnet (v2 VNet integration)
+  - CKV2_AZURE_20 # Table read logging: done with azurerm_monitor_diagnostic_setting.tickets, not classic logging
+  - CKV_AZURE_33  # Queue logging: the account has no queues
+  - CKV_AZURE_247 # OpenAI DLP: outbound is restricted with an EMPTY allowlist (stricter); the check demands a non-empty one
+  # Accepted by design.
+  - CKV_AZURE_174 # APIM public access: the gateway is the public front door; Entra + subscription keys guard it
+  - CKV_AZURE_206 # Replication: ZRS on purpose (zone-resilient, data stays in one region); GRS would copy it out
+  - CKV2_AZURE_1  # CMK on storage: platform-managed keys; no requirement yet that justifies key lifecycle ops
+  - CKV2_AZURE_22 # CMK on Azure OpenAI: same as above
+  - CKV_AZURE_236 # OpenAI local auth: documented shortcut in foundation.tf (key in Key Vault, app identical across envs)

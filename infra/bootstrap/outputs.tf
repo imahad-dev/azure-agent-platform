@@ -32,3 +32,8 @@ output "api_client_id" {
   description = "Not a secret. Store as CI variable API_CLIENT_ID; tokens use resource api://<this>."
   value       = azuread_application.api.client_id
 }
+
+output "api_sp_object_id" {
+  description = "Not a secret. Store as CI variable API_SP_OBJECT_ID; the enterprise env grants roles on it."
+  value       = azuread_service_principal.api.object_id
+}

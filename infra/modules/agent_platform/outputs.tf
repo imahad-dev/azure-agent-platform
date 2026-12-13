@@ -11,3 +11,7 @@ output "tenant_keys" {
   sensitive = true
   value     = { for k, s in azurerm_api_management_subscription.tenant : k => s.primary_key }
 }
+
+output "log_analytics_workspace_id" {
+  value = azurerm_log_analytics_workspace.platform.id
+}
