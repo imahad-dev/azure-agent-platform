@@ -6,6 +6,8 @@ dependencies = [
     "fastapi>=0.165",
     "uvicorn>=0.55",
     "openai>=3.65",
+    "azure-data-tables>=12.7.0",
+    "azure-identity>=1.27.1",
 ]
 
 [dependency-groups]

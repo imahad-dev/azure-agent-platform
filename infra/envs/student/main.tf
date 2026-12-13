@@ -58,6 +58,11 @@ data "azurerm_key_vault" "platform" {
   resource_group_name = local.rg
 }
 
+data "azurerm_storage_account" "data" {
+  name                = "staapdata${local.suffix}"
+  resource_group_name = local.rg
+}
+
 resource "azurerm_log_analytics_workspace" "platform" {
   name                = "log-aap-student"
   resource_group_name = local.rg
@@ -125,20 +130,12 @@ resource "azurerm_container_app" "agent" {
       latest_revision = true
       percentage      = 100
     }
-    # The API has no auth until APIM + Entra land in M3, so only listed IPs get in.
-    dynamic "ip_security_restriction" {
-      for_each = var.allowed_ip_ranges
-      content {
-        name             = "allow-${ip_security_restriction.key}"
-        action           = "Allow"
-        ip_address_range = ip_security_restriction.value
-      }
-    }
+    # No IP allowlist: APIM Consumption has no fixed IP. Easy Auth (gateway.tf) admits only the gateway.
   }
 
   template {
     min_replicas = 0 # scale to zero: no requests, no cost
-    max_replicas = 1 # shortcut: tickets are in memory until M3 persists them, so one replica
+    max_replicas = 1 # cost cap; tickets live in Table Storage, so raising it is safe
 
     container {
       name   = "agent"
@@ -157,6 +154,14 @@ resource "azurerm_container_app" "agent" {
       env {
         name  = "LLM_MODEL"
         value = var.llm_model
+      }
+      env {
+        name  = "TICKETS_TABLE_ENDPOINT"
+        value = data.azurerm_storage_account.data.primary_table_endpoint
+      }
+      env {
+        name  = "AZURE_CLIENT_ID" # tells DefaultAzureCredential which identity to use
+        value = data.azurerm_user_assigned_identity.agent.client_id
       }
 
       readiness_probe {

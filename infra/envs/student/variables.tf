@@ -12,13 +12,9 @@ variable "image" {
   description = "Agent image, e.g. ghcr.io/<owner>/azure-agent-platform:<git sha>. CI sets it."
 }
 
-variable "allowed_ip_ranges" {
-  type        = list(string)
-  description = "CIDRs allowed to call the agent until M3 adds auth, e.g. [\"203.0.113.7/32\"]."
-  validation {
-    condition     = length(var.allowed_ip_ranges) > 0 && alltrue([for c in var.allowed_ip_ranges : can(cidrhost(c, 0))])
-    error_message = "Give at least one CIDR: with none, ingress would be open to the internet."
-  }
+variable "api_client_id" {
+  type        = string
+  description = "Bootstrap output api_client_id: the Entra API the gateway and Easy Auth check tokens against."
 }
 
 variable "llm_base_url" {

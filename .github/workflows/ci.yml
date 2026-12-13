@@ -73,7 +73,7 @@ jobs:
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_key_vault_name: ${{ vars.KEY_VAULT_NAME }}
-      TF_VAR_allowed_ip_ranges: ${{ vars.ALLOWED_IP_RANGES }} # JSON list, e.g. ["203.0.113.7/32"]
+      TF_VAR_api_client_id: ${{ vars.API_CLIENT_ID }}
       TF_VAR_image: ghcr.io/${{ github.repository }}:${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
@@ -87,4 +87,27 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           terraform apply -input=false student.tfplan
-          echo "Agent: $(terraform output -raw agent_url)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Gateway: $(terraform output -raw gateway_url)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Azure login for the smoke test (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # No model calls: checks the auth chain only, so it costs nothing and never hits LLM quotas.
+      - name: Smoke test through the gateway (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          GW=$(terraform output -raw gateway_url); APP=$(terraform output -raw agent_url)
+          KEY=$(terraform output -json tenant_keys | jq -r '."tenant-a"')
+          echo "::add-mask::$KEY"
+          TOKEN=$(az account get-access-token --resource "api://$TF_VAR_api_client_id" --query accessToken -o tsv)
+          echo "::add-mask::$TOKEN"
+          code() { curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 10 "$@"; }
+          expect() { got=$1; want=$2; what=$3; echo "$what: $got"; [ "$got" = "$want" ] || { echo "::error::$what: expected $want, got $got"; exit 1; }; }
+          expect "$(code "$APP/healthz")" 200 "app /healthz is open"
+          expect "$(code "$APP/tickets")" 401 "app refuses callers other than the gateway"
+          expect "$(code -H "Ocp-Apim-Subscription-Key: $KEY" "$GW/tickets")" 401 "gateway refuses calls without a token"
+          expect "$(code -H "Ocp-Apim-Subscription-Key: $KEY" -H "Authorization: Bearer $TOKEN" "$GW/tickets")" 200 "token + key lists tickets"
+          expect "$(code -X POST -H "Ocp-Apim-Subscription-Key: $KEY" -H "Authorization: Bearer $TOKEN" "$GW/tickets/00000000/approve")" 403 "CI identity can't approve"

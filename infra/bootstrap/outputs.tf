@@ -27,3 +27,8 @@ output "key_vault_name" {
   description = "Set the LLM key here once: az keyvault secret set --vault-name <this> -n llm-api-key --value <key>"
   value       = azurerm_key_vault.platform.name
 }
+
+output "api_client_id" {
+  description = "Not a secret. Store as CI variable API_CLIENT_ID; tokens use resource api://<this>."
+  value       = azuread_application.api.client_id
+}

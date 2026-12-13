@@ -1,14 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import main, store
 from tests.conftest import FakeLLM, reply, tool_call
 from tests.test_triage import TICKET
 
 
 @pytest.fixture
 def api():
-    main.TICKETS.clear()
+    main.STORE = store.MemoryStore()
     yield TestClient(main.app)
     main.app.dependency_overrides.clear()
 
@@ -46,3 +46,34 @@ def test_input_is_validated(api):
     use(FakeLLM())  # no responses: a model call here would fail the test
     assert api.post("/runbook/ask", json={"question": ""}).status_code == 422
     assert api.post("/triage", json={"description": "x" * 5000}).status_code == 422
+
+
+A = {"X-Tenant": "tenant-a", "X-Caller-Id": "alice"}
+B = {"X-Tenant": "tenant-b", "X-Caller-Id": "bob"}
+
+
+def draft(api, headers) -> str:
+    use(FakeLLM(tool_call("create_ticket", TICKET), reply("ok")))
+    r = api.post("/triage", json={"description": "checkout slow"}, headers=headers)
+    return r.json()["tickets"][0]["id"]
+
+
+def test_tickets_are_isolated_per_tenant(api):
+    tid = draft(api, A)
+    assert [t["id"] for t in api.get("/tickets", headers=A).json()] == [tid]
+    assert api.get("/tickets", headers=B).json() == []
+    assert api.post(f"/tickets/{tid}/approve", headers=B).status_code == 404
+
+
+def test_approval_is_audited_and_happens_once(api):
+    tid = draft(api, A)
+    r = api.post(f"/tickets/{tid}/approve", headers={**A, "X-Caller-Id": "carol"})
+    t = r.json()
+    assert r.status_code == 200 and t["status"] == "approved"
+    assert t["created_by"] == "alice" and t["approved_by"] == "carol" and t["approved_at"]
+    assert api.post(f"/tickets/{tid}/approve", headers=A).status_code == 409
+
+
+def test_approve_rejects_malformed_ids(api):
+    assert api.post("/tickets/..%2F..%2Fx/approve", headers=A).status_code in (404, 422)
+    assert api.post("/tickets/ZZZZZZZZ/approve", headers=A).status_code == 422
