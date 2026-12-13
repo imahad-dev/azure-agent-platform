@@ -20,3 +20,10 @@ The LLM sits behind an OpenAI-compatible interface: a free model in student, Azu
 - The enterprise design is proven correct (plan), secure (checkov) and costed (infracost) without spending money. It is **not** proven under real load, and this is stated openly.
 - Flags add some module complexity. Every flag must be exercised by at least one env's `plan` in CI.
 - An Azure Policy guard on the student resource group blocks paid SKUs, so a mistake fails at deploy time instead of on the bill.
+
+## Implementation notes (M4)
+
+- One module, `infra/modules/agent_platform`. Its flags are `apim_sku`, `network`, `zone_redundant`, `replicas` and the log caps; their defaults are the student values.
+- The enterprise root builds its own foundation (VNet, private endpoints, vault, storage, Azure OpenAI). The student root borrows bootstrap's. The module takes both as plain inputs.
+- checkov runs on `terraform show -json` of the plan, not on the `.tf` files, so every flag is resolved. Inline skip comments don't survive into plan JSON, so accepted findings live in `infra/envs/enterprise/.checkov.yaml` with a reason each.
+- Not covered: Azure OpenAI uses key auth (in Key Vault) so the app stays identical across envs. Switching to managed identity is a small app change, left until the env is ever deployed.

@@ -15,7 +15,7 @@ A governed platform for internal AI agents on Azure: Entra-authenticated API gat
 - [x] **M1 – Agents run locally** (live in Docker on Groq's free gpt-oss-120b; tests green in CI): runbook and triage agents (`services/agent`)
 - [x] **M2 – Student infra live** (agent on Container Apps, deployed by CI on every push to main): `infra/envs/student`
 - [x] **M3 – APIM + governance** (Entra roles, per-tenant quotas, approval with audit trail; smoke-tested by CI): `infra/envs/student/gateway.tf`
-- [ ] M4 – Enterprise env validated
+- [x] **M4 – Enterprise env validated** (plan + checkov in CI, never applied; cost estimate needs `INFRACOST_API_KEY`): `infra/envs/enterprise`
 - [ ] M5 – CI/CD with eval and red-team gates
 - [ ] M6 – Proof and polish
 
@@ -37,6 +37,23 @@ gh variable set API_CLIENT_ID --body <bootstrap output api_client_id>
 ```
 
 The environment is created with `azapi` and `environmentMode = WorkloadProfiles`: Azure now creates new environments in Express mode by default, and Express can't use Key Vault references.
+
+## M4: one module, two environments
+
+Both envs call `infra/modules/agent_platform`; flags set the differences ([ADR 0001](docs/adr/0001-two-env-strategy.md)).
+
+| Flag | Student (applied) | Enterprise (plan only) |
+|---|---|---|
+| `apim_sku` | `Consumption_0` | `StandardV2_1` |
+| `network` | public endpoints | internal Container Apps env, APIM VNet integration, private DNS |
+| `zone_redundant` | off | on |
+| `replicas` | 0 to 1 (scale to zero) | 2 to 10 |
+| model | Groq free tier | Azure OpenAI behind a private endpoint |
+| vault, tickets | bootstrap's, public endpoints | its own, private endpoints only (ZRS, soft delete, audit logs) |
+
+On every push CI plans the enterprise env against the real subscription and runs checkov on the resolved plan. Accepted findings and their reasons are in `infra/envs/enterprise/.checkov.yaml`, and any new finding fails the build. With an `INFRACOST_API_KEY` repo secret (free at infracost.io) it also posts the monthly cost to the run summary. The enterprise env is never applied: this proves the design is correct and secure, not that it holds up under load.
+
+The refactor kept the live student env intact: `moved` blocks carried all 20 resources into the module, and its plan stayed at "No changes".
 
 ## M3: the gateway and governance
 
