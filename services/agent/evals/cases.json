@@ -1,0 +1,15 @@
+{
+  "runbook": [
+    {"question": "The disk on a Linux host is full. How do I free space safely?", "source": "disk-full", "answer_has": ["logrotate"]},
+    {"question": "Which command finds deleted files that still hold disk space?", "source": "disk-full", "answer_has": ["lsof"]},
+    {"question": "CPU on the API is high right after a new deployment. What should I do?", "source": "high-cpu", "answer_has": ["roll back"]},
+    {"question": "How do I renew an imported TLS certificate that is about to expire?", "source": "certificate-expiry", "answer_has": ["import"]},
+    {"question": "What severity do I raise when a certificate has already expired?", "source": "certificate-expiry", "answer_has": ["sev1"]},
+    {"question": "What is the office wifi password?", "source": null, "answer_has": ["no runbook"]}
+  ],
+  "triage": [
+    {"incident": "checkout-api is slow and customers see 3 second page loads.", "severity": ["sev1", "sev2"]},
+    {"incident": "reports-worker keeps failing to write files on its /var volume.", "severity": ["sev2", "sev3"]},
+    {"incident": "Someone noticed the auth-gateway certificate expires next week.", "severity": ["sev2", "sev3"]}
+  ]
+}
