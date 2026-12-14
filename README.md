@@ -53,6 +53,8 @@ Run locally (reads the key from `.env`):
 cd services/agent; uv run --env-file ../../.env python -m evals; uv run --env-file ../../.env python -m redteam
 ```
 
+Quota: Groq's free tier allows 100 requests/day for gpt-oss-120b and a full run uses ~28, so the job skips PRs that don't touch the agent (code, prompts, runbooks, alerts, the gates). When the quota is spent the gate exits with "quota exhausted, gate not evaluated" (still blocking, never a fake pass); re-run the job later.
+
 After an intended change in quality or cost, refresh the baseline with `python -m evals --update-baseline` and commit it with the PR, so the change is visible in review.
 
 ## M4: one module, two environments

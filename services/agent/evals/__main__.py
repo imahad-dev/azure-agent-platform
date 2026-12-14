@@ -11,7 +11,7 @@ import unicodedata
 from pathlib import Path
 
 from app import llm, runbook, triage
-from evals import metered
+from evals import metered, quota_guard
 
 HERE = Path(__file__).resolve().parent
 BASELINE = HERE / "baseline.json"
@@ -88,4 +88,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(quota_guard(main))

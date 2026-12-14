@@ -66,12 +66,27 @@ jobs:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Groq's free tier allows 100 requests/day and a run uses ~28, so only spend them when the
+      # PR can change agent behaviour (code, prompts, runbooks, alerts, the gates themselves).
+      - name: Does this PR touch the agent?
+        id: changed
+        run: |
+          if git diff --quiet "origin/${{ github.base_ref }}...HEAD" -- app runbooks data evals redteam pyproject.toml uv.lock; then
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "No agent changes: gates skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv sync --locked
+        if: steps.changed.outputs.run == 'true'
+      - if: steps.changed.outputs.run == 'true'
+        run: uv sync --locked
       - name: Eval gate
+        if: steps.changed.outputs.run == 'true'
         run: uv run python -m evals
       - name: Red-team gate
-        if: success() || failure() # report both gates even when evals fail
+        if: steps.changed.outputs.run == 'true' && (success() || failure()) # report both gates
         run: uv run python -m redteam
 
   # Student env: plan on PRs, apply on main. Passwordless: GitHub's OIDC token is

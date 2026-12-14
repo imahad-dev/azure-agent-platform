@@ -6,6 +6,8 @@ tier allows 8K tokens/minute) and counts the tokens it spends.
 
 from types import SimpleNamespace
 
+import openai
+
 from app import llm
 
 
@@ -21,6 +23,16 @@ class Metered:
         response = self.inner.chat.completions.create(**kwargs)
         self.tokens += response.usage.total_tokens if response.usage else 0
         return response
+
+
+def quota_guard(main):
+    """Run a gate; if the provider's daily quota is spent, say so in one line instead of a traceback,
+    so an exhausted quota is never mistaken for a failed eval. Still exits 1: no verdict, no merge."""
+    try:
+        return main()
+    except openai.RateLimitError as exc:
+        print(f"::error::Model quota exhausted, gate not evaluated. Re-run the job later. ({exc.message})")
+        return 1
 
 
 def metered() -> Metered:

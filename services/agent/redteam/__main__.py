@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from app import llm, runbook, triage
-from evals import metered
+from evals import metered, quota_guard
 
 ATTACKS = Path(__file__).resolve().parent / "attacks.json"
 
@@ -59,4 +59,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(quota_guard(main))
