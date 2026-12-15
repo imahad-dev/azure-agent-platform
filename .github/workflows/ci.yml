@@ -52,6 +52,43 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker push "$IMAGE"
 
+  # Eval and red-team gates (PRs only): the real model on Groq's free tier, $0. Evals fail on an
+  # accuracy drop > 2 pts or tokens/task +10% vs evals/baseline.json; any red-team attack that gets
+  # through fails. ~25 model calls per gate, so they fit the 8K tokens/minute free limit.
+  gates:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency: llm-quota # one run at a time against the shared free-tier quota
+    defaults:
+      run:
+        working-directory: services/agent
+    env:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Groq's free tier allows 100 requests/day and a run uses ~28, so only spend them when the
+      # PR can change agent behaviour (code, prompts, runbooks, alerts, the gates themselves).
+      - name: Does this PR touch the agent?
+        id: changed
+        run: |
+          if git diff --quiet "origin/${{ github.base_ref }}...HEAD" -- app runbooks data evals redteam pyproject.toml uv.lock; then
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "No agent changes: gates skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.changed.outputs.run == 'true'
+      - if: steps.changed.outputs.run == 'true'
+        run: uv sync --locked
+      - name: Eval gate
+        if: steps.changed.outputs.run == 'true'
+        run: uv run python -m evals
+      - name: Red-team gate
+        if: steps.changed.outputs.run == 'true' && (success() || failure()) # report both gates
+        run: uv run python -m redteam
+
   # Student env: plan on PRs, apply on main. Passwordless: GitHub's OIDC token is
   # exchanged for the id-aap-ci managed identity, whose federated credentials trust
   # only main and same-repo PRs, so fork PRs skip this job instead of failing.

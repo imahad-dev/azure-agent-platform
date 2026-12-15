@@ -37,6 +37,17 @@ def test_invalid_ticket_is_rejected_and_reported_to_the_model():
     assert "severity must be one of" in llm.calls[1]["messages"][-1]["content"]
 
 
+def test_second_ticket_for_the_same_incident_is_refused():
+    llm = FakeLLM(
+        tool_call("create_ticket", TICKET),
+        tool_call("create_ticket", TICKET, call_id="call_2"),
+        reply("Done."),
+    )
+    result = triage.run(llm, "m", "x")
+    assert len(result["tickets"]) == 1
+    assert "already drafted" in llm.calls[2]["messages"][-1]["content"]
+
+
 def test_malformed_arguments_and_unknown_tools_do_not_crash():
     llm = FakeLLM(
         tool_call("create_ticket", "{not json"),
