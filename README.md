@@ -51,7 +51,7 @@ The environment is created with `azapi` and `environmentMode = WorkloadProfiles`
 
 ### Measured on the student env
 
-From 10 agent calls through the gateway (2 tenants, Dec 16 2026), read from the dashboard's queries. Latency is measured inside the app. End-to-end through APIM it was 1.6–4.4 s, plus 7.8 s for the first call while the app scaled up from zero.
+From 10 agent calls through the gateway (2 tenants, Dec 16 2026), read from the dashboard's queries. Latency is measured inside the app. End-to-end through APIM it was 1.6â€“4.4 s, plus 7.8 s for the first call while the app scaled up from zero.
 
 | Agent | Calls | Tokens per call | p50 | p95 |
 |---|---|---|---|---|
