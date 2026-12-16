@@ -38,6 +38,17 @@ gh variable set API_CLIENT_ID --body <bootstrap output api_client_id>
 
 The environment is created with `azapi` and `environmentMode = WorkloadProfiles`: Azure now creates new environments in Express mode by default, and Express can't use Key Vault references.
 
+## M6: dashboard and write-ups
+
+- **Ops dashboard:** an Azure Monitor workbook, "Agent platform: ops", deployed by Terraform with the platform (`infra/modules/agent_platform/dashboard.tf`). It shows calls, tokens and p50/p95 latency per tenant and agent, tokens per hour by tenant, tickets drafted by severity and approved, and model errors.
+- **Where the data comes from:** each request prints one JSON line (`record()` in `services/agent/app/main.py`) with tenant, caller, agent, tokens and latency, never the question or incident text. Container Apps ships it to Log Analytics.
+- **Decisions:**
+  - [0001 two environments](docs/adr/0001-two-env-strategy.md)
+  - [0002 Container Apps, not AKS](docs/adr/0002-aca-vs-aks.md)
+  - [0003 APIM tier](docs/adr/0003-apim-tier.md)
+  - [0004 the model behind an OpenAI-compatible interface](docs/adr/0004-llm-abstraction.md)
+- **What broke and how it was fixed:** [docs/postmortems.md](docs/postmortems.md)
+
 ## M5: eval and red-team gates
 
 Every same-repo PR runs two gates against the real model (Groq free tier, so $0), in the `gates` job of `.github/workflows/ci.yml`:

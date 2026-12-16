@@ -1,3 +1,6 @@
+import json
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -32,6 +35,19 @@ def test_triage_stores_drafts(api):
     use(FakeLLM(tool_call("create_ticket", TICKET), reply("ok")))
     assert api.post("/triage", json={"description": "checkout slow"}).status_code == 200
     assert [t["status"] for t in api.get("/tickets").json()] == ["pending_approval"]
+
+
+def test_each_request_logs_one_json_line_without_the_incident_text(api, capsys):
+    llm = FakeLLM(tool_call("create_ticket", TICKET), reply("ok"))
+    llm.responses[0].usage = SimpleNamespace(total_tokens=40)
+    use(llm)
+    api.post("/triage", json={"description": "secret customer detail"}, headers=A)
+    out = capsys.readouterr().out
+    events = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+    call, drafted = events
+    assert call["event"] == "agent_call" and call["agent"] == "triage" and call["tokens"] == 40
+    assert call["tenant"] == "tenant-a" and drafted["severity"] == "sev2"
+    assert "secret customer detail" not in out
 
 
 def test_missing_key_returns_503_with_the_fix(api, monkeypatch):

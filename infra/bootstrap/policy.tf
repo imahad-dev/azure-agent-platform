@@ -42,6 +42,7 @@ resource "azurerm_resource_group_policy_assignment" "types" {
       "Microsoft.Insights/actionGroups",
       "Microsoft.Insights/metricAlerts",
       "Microsoft.Insights/scheduledQueryRules",
+      "Microsoft.Insights/workbooks",                       # M6 ops dashboard
       "Microsoft.AlertsManagement/smartDetectorAlertRules", # App Insights creates this automatically
     ], var.extra_allowed_resource_types) }
   })
