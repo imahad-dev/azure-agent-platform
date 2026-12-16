@@ -4,6 +4,7 @@ Groq (default, free tier), Ollama locally, or Azure OpenAI in the enterprise env
 
 import os
 from functools import lru_cache
+from types import SimpleNamespace
 
 from openai import OpenAI
 
@@ -18,3 +19,18 @@ def client() -> OpenAI:
 
 def model() -> str:
     return os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
+
+
+class Metered:
+    """Wraps the OpenAI client and sums token usage: logged per request, and gated per task in CI."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.tokens = 0
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs):
+        response = self.inner.chat.completions.create(**kwargs)
+        usage = getattr(response, "usage", None)
+        self.tokens += usage.total_tokens if usage else 0
+        return response
