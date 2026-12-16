@@ -17,7 +17,7 @@ locals {
     {
       title = "Calls, tokens and latency per tenant and agent"
       viz   = "table"
-      query = "| where event == 'agent_call' | summarize calls = count(), tokens = sum(tokens), tokens_per_call = avg(tokens), p50_ms = percentile(latency_ms, 50), p95_ms = percentile(latency_ms, 95) by tenant, agent | order by tokens desc"
+      query = "| where event == 'agent_call' | summarize calls = count(), tokens = sum(tokens), tokens_per_call = round(avg(tokens)), p50_ms = percentile(latency_ms, 50), p95_ms = percentile(latency_ms, 95) by tenant, agent | order by tokens desc"
     },
     {
       title = "Tokens per hour by tenant (what each tenant spends)"

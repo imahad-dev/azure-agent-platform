@@ -49,6 +49,21 @@ The environment is created with `azapi` and `environmentMode = WorkloadProfiles`
   - [0004 the model behind an OpenAI-compatible interface](docs/adr/0004-llm-abstraction.md)
 - **What broke and how it was fixed:** [docs/postmortems.md](docs/postmortems.md)
 
+### Measured on the student env
+
+From 10 agent calls through the gateway (2 tenants, Dec 16 2026), read from the dashboard's queries. Latency is measured inside the app. End-to-end through APIM it was 1.6–4.4 s, plus 7.8 s for the first call while the app scaled up from zero.
+
+| Agent | Calls | Tokens per call | p50 | p95 |
+|---|---|---|---|---|
+| Runbook Q&A | 7 | 635 | 0.9 s | 2.2 s |
+| Triage (tool loop, drafts a ticket) | 3 | 1,599 | 2.7 s | 2.7 s |
+
+- **Tickets:** 3 drafted (sev2, sev2, sev3) and 1 approved, each tagged with its tenant and caller.
+- **Cost:** $0. Groq's free tier, scale to zero, and the APIM Consumption free allowance.
+- **Eval baseline on the same model:** 100% accuracy, 868 tokens/task.
+
+![Ops dashboard with the sample traffic](docs/img/m6-ops-dashboard.png)
+
 ## M5: eval and red-team gates
 
 Every same-repo PR runs two gates against the real model (Groq free tier, so $0), in the `gates` job of `.github/workflows/ci.yml`:
