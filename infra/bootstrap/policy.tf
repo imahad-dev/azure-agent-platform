@@ -28,7 +28,7 @@ resource "azurerm_resource_group_policy_assignment" "types" {
   resource_group_id    = azurerm_resource_group.platform.id
   policy_definition_id = data.azurerm_policy_definition.allowed_types.id
   parameters = jsonencode({
-    # shortcut: covers the M1-M3 stack only; add types here (or via extra_allowed_resource_types) as milestones need them
+    # covers the student stack; add types here (or via extra_allowed_resource_types) when the platform needs new ones
     listOfResourceTypesAllowed = { value = concat([
       "Microsoft.App/managedEnvironments",
       "Microsoft.App/containerApps",
